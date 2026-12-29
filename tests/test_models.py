@@ -1,0 +1,64 @@
+"""Uses the real models, so it needs the graphics card and the test recordings."""
+import numpy as np
+import pytest
+
+from captions.asr import Transcriber
+from captions.capture import RATE
+from captions.translate import Translator
+from captions.voices import Voices
+from speech import clips, error_rate, mix
+
+
+@pytest.fixture(scope="module")
+def spoken():
+    return [c for c in clips() if 4 * RATE < len(c[0]) < 7 * RATE]
+
+
+@pytest.fixture(scope="module")
+def transcriber():
+    return Transcriber()
+
+
+@pytest.fixture(scope="module")
+def pair(spoken):
+    man = next(c for c in spoken if c[2] == "MALE")
+    woman = next(c for c in spoken if c[2] == "FEMALE")
+    return man, woman
+
+
+def test_mandarin_is_heard_correctly(transcriber, spoken):
+    assert np.mean([error_rate(transcriber.transcribe(a).text, zh) for a, zh, _ in spoken[:6]]) < 0.1
+
+
+def test_a_draft_never_changes_the_result(transcriber, spoken):
+    audio, other = spoken[3][0], spoken[7][0]
+    plain = transcriber.transcribe(audio)
+    assert transcriber.transcribe(audio, transcriber.transcribe(audio[:len(audio) // 2])) == plain
+    assert transcriber.transcribe(audio, transcriber.transcribe(other)) == plain
+
+
+def test_two_people_at_once_are_told_apart(transcriber, pair):
+    (a, zh_a, _), (b, zh_b, _) = pair
+    voices = Voices()
+    assert [v.lane for v in voices.split(a)] == [0]
+    assert [v.lane for v in voices.split(b)] == [1]
+    both = voices.split(mix(a, b))
+    assert [v.lane for v in both] == [0, 1]
+    assert error_rate(transcriber.transcribe(both[0].audio).text, zh_a) < 0.35
+    assert error_rate(transcriber.transcribe(both[1].audio).text, zh_b) < 0.35
+
+
+def test_one_person_is_not_split(spoken):
+    voices = Voices()
+    assert all(len(voices.split(a)) == 1 for a, _, _ in spoken[:25])
+
+
+def test_translator_works_and_recovers():
+    translator = Translator()
+    try:
+        first = translator.translate("我们明天晚上八点开始,你能来吗?")
+        assert "tomorrow" in first.lower() and "8" in first
+        translator._process.kill()
+        assert "tomorrow" in translator.translate("我们明天晚上八点开始,你能来吗?").lower()
+    finally:
+        translator.close()

@@ -45,7 +45,7 @@ a local llama.cpp server. Results reach the Qt window as `Caption` events.
 2. **Capture.** `list_apps() -> list[App(pid, name)]`; `Capture(pid: int | None, on_audio: Callable[[np.ndarray], None])` with `start()`/`stop()`. `None` means everything except this app. Test: a tone played by a child process is heard with its pid, and is not heard under another pid.
 3. **Segmenter.** `Segmenter.feed(audio) -> list[Segment(id, audio, final)]`. Tests: silence gives nothing; speech then 0.5 s of quiet gives one final; 30 s of speech gives finals of at most 12 s with no samples lost.
 4. **Speech to text.** `Transcriber.transcribe(list[np.ndarray]) -> list[str]`. Test: a Mandarin clip matches its transcript.
-5. **Translation.** `Translator.translate(zh, context) -> str`, `close()`. Tests: a known sentence; server killed, then the next call succeeds.
+5. **Translation.** `Translator.translate(zh) -> str`, `close()`. Tests: a known sentence; server killed, then the next call succeeds.
 6. **Voices.** `Voices.split(audio) -> list[Voice(lane, audio)]`. Tests: one speaker gives one voice; a two-speaker mix gives two; the same person keeps their lane.
 7. **Pipeline.** `Pipeline(on_caption)`, `Caption(id, lane, zh, en, final)`. Drafts are dropped when work backs up; finals never are.
 8. **Window.** Matches the mockup, one line per voice. Tests: `WindowDoesNotAcceptFocus` is set; two lanes show together.
