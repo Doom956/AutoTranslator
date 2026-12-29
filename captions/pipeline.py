@@ -1,4 +1,6 @@
 """Connects the stages: sound in, captions out."""
+from __future__ import annotations
+
 import logging
 import queue
 import re
@@ -7,12 +9,13 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
-from .asr import Transcript
-from .segment import Segment
+if TYPE_CHECKING:  # these load the AI libraries, and the window should not wait for that
+    from .asr import Transcript
+    from .segment import Segment
 
 log = logging.getLogger(__name__)
 
