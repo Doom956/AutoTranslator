@@ -69,7 +69,7 @@ def main() -> int:
     from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
     from .capture import list_apps
-    from .listener import Listener
+    from .listener import Listener, open_call_app
     from .window import EVERYTHING, CaptionWindow
 
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CallCaptions")
@@ -87,7 +87,7 @@ def main() -> int:
 
     saved = QSettings(str(HOME / "settings.ini"), QSettings.Format.IniFormat)
     window = CaptionWindow(lambda: [a.name for a in list_apps()], float(saved.value("zoom", 1.0)),
-                           saved.value("chinese", "true") == "true", saved.value("source", EVERYTHING))
+                           saved.value("chinese", "true") == "true", saved.value("source") or open_call_app() or EVERYTHING)
     if saved.value("size"):
         window.resize(saved.value("size"))
     window.place(saved.value("spot"))

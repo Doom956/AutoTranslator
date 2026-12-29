@@ -43,3 +43,8 @@ def test_follows_an_app_that_closes_and_reopens(monkeypatch):
         assert FakeCapture.made[-1].pid is None and FakeCapture.made[-1].running
     finally:
         made.close()
+
+
+def test_first_start_prefers_an_open_call_app():
+    assert listener.open_call_app(lambda name: App(5, "Zoom") if name == "Zoom" else None) == "Zoom"
+    assert listener.open_call_app(lambda name: None) is None

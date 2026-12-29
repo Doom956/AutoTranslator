@@ -61,3 +61,13 @@ def test_transcript_has_finals_only(window):
     window.add(Caption(1, True, (Line(0, "你好", "Hello"),)))
     window.add(Caption(2, False, (Line(0, "等", "Wa"),)))
     assert "Hello" in window.transcript() and "Wa" not in window.transcript()
+
+
+def test_picking_an_app(window):
+    chosen = []
+    window.source_chosen.connect(chosen.append)
+    window._fill_menu()
+    names = [action.text() for action in window._menu.actions()]
+    assert names == ["Everything I hear", "Discord"]
+    window._menu.actions()[1].trigger()
+    assert chosen == ["Discord"] and window._picker.text() == "Discord"

@@ -11,6 +11,7 @@ from .capture import App, Capture, app_of
 
 log = logging.getLogger(__name__)
 CHECK_EVERY = 2.0
+CALL_APPS = ("Discord", "Weixin", "WeChat", "WhatsApp.Root", "WhatsApp", "Zoom", "ms-teams", "Telegram", "QQ", "Skype")
 
 
 def find_app(name: str) -> App | None:
@@ -18,6 +19,11 @@ def find_app(name: str) -> App | None:
         if os.path.splitext(process.info["name"] or "")[0].lower() == name.lower():
             return app_of(process.pid)
     return None
+
+
+def open_call_app(find=find_app) -> str | None:
+    """A call app that is open now. One app alone is much clearer than every sound mixed together."""
+    return next((app.name for name in CALL_APPS if (app := find(name))), None)
 
 
 class Listener:
