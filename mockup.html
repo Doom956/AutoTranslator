@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoTranslator window mockup</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500&family=Noto+Sans+SC:wght@400;500&display=swap');
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#D5DDD8}
+.cap{--z:1;width:min(680px,calc(100vw - 32px));background:#17332E;border-radius:10px;color:#F1F6F1;font-family:'Atkinson Hyperlegible Next','Segoe UI',sans-serif;overflow:hidden}
+.bar{display:flex;align-items:center;gap:6px;padding:8px 10px 8px 18px;background:#1F423B;flex-wrap:wrap}
+.bar label{font-size:13px;color:#B9D3C6}
+.bar select{background:#17332E;color:#F1F6F1;border:1px solid #3E6A5F;height:30px;font:inherit;font-size:13px;border-radius:6px}
+.bar button{background:transparent;color:#DCEAE2;border:1px solid transparent;height:30px;min-width:32px;padding:0 8px;font:inherit;font-size:14px;border-radius:6px;cursor:pointer}
+.bar button:hover{background:#2B544B}
+.bar button[aria-pressed=true]{border-color:#7FB09E}
+.bar :focus-visible{outline:2px solid #F3C96B;outline-offset:1px}
+.spacer{flex:1}
+.body{box-sizing:border-box;padding:18px 22px 22px;min-height:246px;display:flex;flex-direction:column;justify-content:flex-end}
+.old{margin:0 0 14px;color:#A3BFB3;font-size:calc(15px*var(--z));line-height:1.4}
+.zh{font-family:'Noto Sans SC','Microsoft YaHei UI',sans-serif;color:#9FCDB9;margin:0 0 4px;line-height:1.5}
+.old .zh{font-size:calc(13px*var(--z));color:#7FA596;margin:0}
+#zhNow{font-size:calc(17px*var(--z));min-height:1.5em}
+#enNow{font-size:calc(27px*var(--z));line-height:1.25;font-weight:500;margin:0;min-height:2.5em}
+#enNow.draft{color:#C5D6CC;font-weight:400}
+.nozh .zh{display:none}
+</style>
+</head>
+<body>
+<main class="cap" id="cap">
+<div class="bar">
+<label for="src">Listening to</label>
+<select id="src"><option>Discord</option><option>WhatsApp</option><option>Chrome</option><option>Everything I hear</option></select>
+<span class="spacer"></span>
+<button id="minus" aria-label="Smaller text">A−</button>
+<button id="plus" aria-label="Larger text">A+</button>
+<button id="zhBtn" aria-pressed="true" aria-label="Show Chinese">中</button>
+<button id="play">Pause</button>
+</div>
+<div class="body">
+<div class="old" id="old"></div>
+<p class="zh" id="zhNow" lang="zh"></p>
+<p id="enNow"></p>
+</div>
+</main>
+<script>
+// Scripted demo lines: [Chinese, final English, draft English]
+const LINES = [
+  ["你周末有空吗?", "Are you free this weekend?", "Are you free"],
+  ["我们明天晚上八点开始,你能来吗?", "We're starting at 8 tomorrow night. Can you make it?", "We're starting tomorrow night"],
+  ["没关系,晚一点也可以。", "No problem, a bit later is fine too.", "No problem"],
+  ["那我先把地址发给你。", "Then I'll send you the address first.", "Then I'll first"]
+];
+const $ = id => document.getElementById(id);
+const STILL = 99; // tick value that shows a finished caption
+let line = 1, tick = STILL, zoom = 1;
+let running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function draw() {
+  const [zh, en, draft] = LINES[line];
+  const prev = LINES[(line + LINES.length - 1) % LINES.length];
+  const oldZh = document.createElement('p');
+  oldZh.className = 'zh';
+  oldZh.lang = 'zh';
+  oldZh.textContent = prev[0];
+  $('old').replaceChildren(oldZh, prev[1]);
+  const shown = Math.min(tick, zh.length);
+  const done = tick >= zh.length + 3;
+  $('zhNow').textContent = zh.slice(0, shown);
+  $('enNow').className = done ? '' : 'draft';
+  $('enNow').textContent = done ? en : (shown > zh.length * 0.55 ? draft + '…' : '');
+}
+function setZoom(value) {
+  zoom = Math.min(1.4, Math.max(0.8, value));
+  $('cap').style.setProperty('--z', zoom.toFixed(1));
+}
+function label() { $('play').textContent = running ? 'Pause' : 'Resume'; }
+
+setInterval(() => {
+  if (!running) return;
+  tick++;
+  const finished = tick < STILL && tick > LINES[line][0].length + 20;
+  if (finished || tick > STILL + 13) { line = (line + 1) % LINES.length; tick = 0; }
+  draw();
+}, 170);
+$('play').onclick = () => { running = !running; label(); };
+$('plus').onclick = () => setZoom(zoom + 0.1);
+$('minus').onclick = () => setZoom(zoom - 0.1);
+$('zhBtn').onclick = e => {
+  const hidden = $('cap').classList.toggle('nozh');
+  e.currentTarget.setAttribute('aria-pressed', String(!hidden));
+};
+label();
+draw();
+</script>
+</body>
+</html>
