@@ -8,6 +8,7 @@ from silero_vad import load_silero_vad
 from .capture import RATE
 
 FRAME = 512  # 32 ms, the size the speech detector expects
+PAUSE = 0.16  # seconds of quiet after which the sentence is worth finishing early
 START, STOP = 0.5, 0.35  # speech probability that opens and keeps open a segment
 
 
@@ -16,6 +17,8 @@ class Segment:
     id: int
     audio: np.ndarray
     final: bool
+    spoken: int = 0  # samples up to the last word, the same in a draft and final if nobody spoke in between
+    paused: bool = False  # the speaker has just gone quiet, so this draft is probably complete
 
 
 class Segmenter:
@@ -55,15 +58,18 @@ class Segmenter:
         self._spoken += FRAME * (score >= STOP)
         self._silent = 0 if score >= STOP else self._silent + FRAME
         if self._silent >= self._quiet:
-            done = [Segment(self._id, self._audio(), True)] if self._spoken >= self._shortest else []
+            done = [Segment(self._id, self._audio(), True, self._length - self._silent)] if self._spoken >= self._shortest else []
             self._clear()
             self._vad.reset_states()
             return done
         if self._length >= self._longest:
             return [self._split()]
-        if self._length - self._drafted >= self._draft_every and self._spoken >= self._shortest:
+        if self._spoken < self._shortest:
+            return []
+        paused = 0 <= self._silent - int(PAUSE * RATE) < FRAME
+        if paused or (not self._silent and self._length - self._drafted >= self._draft_every):
             self._drafted = self._length
-            return [Segment(self._id, self._audio(), False)]
+            return [Segment(self._id, self._audio(), False, self._length - self._silent, paused)]
         return []
 
     def _add(self, frame: np.ndarray, score: float) -> None:
@@ -79,7 +85,7 @@ class Segmenter:
         """Someone is talking without a pause: cut at the quietest moment of the last third."""
         first = len(self._scores) * 2 // 3
         cut = first + int(np.argmin(self._scores[first:])) + 1
-        done = Segment(self._id, np.concatenate(self._frames[:cut]), True)
+        done = Segment(self._id, np.concatenate(self._frames[:cut]), True, sum(map(len, self._frames[:cut])))
         frames, scores = self._frames[cut:], self._scores[cut:]
         self._clear()
         self._id += 1

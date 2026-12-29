@@ -4,7 +4,9 @@ import queue
 import re
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 from typing import Callable
 
 import numpy as np
@@ -32,8 +34,9 @@ class Caption:
 
 
 def _same(a: str, b: str) -> bool:
+    """Nearly the same words on both tracks means it was one person."""
     a, b = (re.sub(r"\W", "", t) for t in (a, b))
-    return bool(a and b) and (a in b or b in a)
+    return bool(a and b) and (a in b or b in a or SequenceMatcher(None, a, b).ratio() > 0.7)
 
 
 class _Inbox:
@@ -53,6 +56,11 @@ class _Inbox:
                 self._draft = item
         self._any.release()
 
+    def urgent(self) -> bool:
+        """True when a finished sentence is waiting."""
+        with self._lock:
+            return not self._finals.empty() or bool(self._draft and self._draft[0].paused)
+
     def get(self):
         while True:
             self._any.acquire()
@@ -71,6 +79,9 @@ class Pipeline:
         self._sound = queue.SimpleQueue()
         self._speech, self._text = _Inbox(), _Inbox()
         self._drafts: tuple[int, dict[int, Transcript]] = (0, {})
+        self._rest_until = 0.0
+        self._finished = (0, 0)  # segment and length of the last pause draft, which a final can reuse
+        self._translated: OrderedDict[str, str] = OrderedDict()
         self._threads = [threading.Thread(target=self._loop, args=(source, work), name=name, daemon=True)
                          for source, work, name in ((self._sound, self._listen, "listen"),
                                                     (self._speech, self._recognise, "recognise"),
@@ -101,14 +112,30 @@ class Pipeline:
 
     def _recognise(self, segment: Segment, heard: float) -> None:
         known = self._drafts[1] if self._drafts[0] == segment.id else {}
-        voices = self._voices.split(segment.audio, learn=segment.final)
+        if segment.final and self._finished == (segment.id, segment.spoken):
+            return self._send(segment, known, heard)
+        started = time.monotonic()
+        live = not (segment.final or segment.paused)  # someone is still talking
+        if live and started < self._rest_until:
+            return
+        voices = self._voices.split(segment.audio, learn=segment.final or segment.paused)
         single = next(iter(known.values())) if len(known) == 1 else None
-        said = [(v.lane, self._transcriber.transcribe(v.audio, known.get(v.lane, single))) for v in voices]
+        said = []
+        for voice in voices:
+            if live and self._speech.urgent():
+                return  # this draft is already out of date
+            said.append((voice.lane, self._transcriber.transcribe(voice.audio, known.get(voice.lane, single))))
         if len(said) == 2 and _same(said[0][1].text, said[1][1].text):  # one voice after all
             lane = voices[int(np.argmax([(v.audio ** 2).mean() for v in voices]))].lane
             said = [(lane, self._transcriber.transcribe(segment.audio, known.get(lane, single)))]
         self._drafts = (segment.id, dict(said))
-        lines = tuple(Line(lane, t.text) for lane, t in said if re.search(r"\w", t.text))
+        self._finished = (segment.id, segment.spoken) if segment.paused else (0, 0)
+        now = time.monotonic()
+        self._rest_until = now + (now - started) / 2  # leaves the graphics card room for the final
+        self._send(segment, self._drafts[1], heard)
+
+    def _send(self, segment: Segment, said: dict[int, Transcript], heard: float) -> None:
+        lines = tuple(Line(lane, t.text) for lane, t in said.items() if re.search(r"\w", t.text))
         if lines or segment.final:
             self._text.put((Caption(segment.id, segment.final, lines, heard),))
 
@@ -116,7 +143,11 @@ class Pipeline:
         lines = []
         for line in caption.lines:
             try:
-                lines.append(replace(line, en=self._translator.translate(line.zh)))
+                if line.zh not in self._translated:
+                    self._translated[line.zh] = self._translator.translate(line.zh)
+                    if len(self._translated) > 50:
+                        self._translated.popitem(last=False)
+                lines.append(replace(line, en=self._translated[line.zh]))
             except Exception:
                 log.exception("Could not translate, showing the Chinese only")
                 lines.append(line)

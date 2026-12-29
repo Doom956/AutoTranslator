@@ -132,7 +132,7 @@ class App:
     name: str
 
 
-def _root(pid: int) -> App | None:
+def app_of(pid: int) -> App | None:
     """The top process of the app that owns `pid` (Discord plays sound from a helper)."""
     try:
         process = psutil.Process(pid)
@@ -171,7 +171,7 @@ def list_apps() -> list[App]:
                 control.QueryInterface(IAudioSessionControl2).GetProcessId(byref(pid))
             except comtypes.COMError:
                 continue
-            app = _root(pid.value) if pid.value else None
+            app = app_of(pid.value) if pid.value else None
             if app and app.pid != os.getpid():
                 found[app.pid] = app
     return sorted(found.values(), key=lambda a: a.name.lower())

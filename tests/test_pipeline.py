@@ -4,7 +4,7 @@ import time
 import numpy as np
 
 from captions.asr import Transcript
-from captions.pipeline import Pipeline
+from captions.pipeline import Pipeline, _same
 from captions.segment import Segment
 from captions.voices import Voice
 
@@ -69,3 +69,52 @@ def test_old_drafts_are_dropped_but_finals_never_are():
     got = run(busy, delay=0.05)
     assert [c.id for c in got if c.final] == [1, 2, 3]
     assert sum(not c.final for c in got) <= 1
+
+
+def test_final_reuses_the_draft_made_when_the_speaker_paused():
+    calls = []
+
+    class Counting(Transcriber):
+        def transcribe(self, audio, draft=None):
+            calls.append(1)
+            return super().transcribe(audio, draft)
+
+    got = []
+    pipeline = Pipeline(Segmenter(), Voices(), Counting(), Translator(), got.append)
+    pipeline.feed([Segment(1, ONE, False, 16000, True)])
+    time.sleep(0.2)
+    pipeline.feed([Segment(1, ONE, True, 16000)])
+    time.sleep(0.2)
+    pipeline.feed([Segment(2, ONE, False, 16000, True)])
+    time.sleep(0.2)
+    pipeline.feed([Segment(2, ONE, True, 20000)])  # they carried on talking
+    time.sleep(0.2)
+    pipeline.close()
+    assert len(calls) == 3
+    assert [(c.id, c.final, c.lines[0].en) for c in got] == [
+        (1, False, "你好!"), (1, True, "你好!"), (2, False, "你好!"), (2, True, "你好!")]
+
+
+def test_a_draft_steps_aside_when_the_sentence_ends():
+    calls = []
+
+    class Slow(Transcriber):
+        def transcribe(self, audio, draft=None):
+            calls.append(len(audio))
+            time.sleep(0.2)
+            return super().transcribe(audio, draft)
+
+    got = []
+    pipeline = Pipeline(Segmenter(), Voices(), Slow(), Translator(), got.append)
+    pipeline.feed([Segment(1, ONE * 2, False, 16000)])  # two voices, so two transcripts
+    time.sleep(0.05)
+    pipeline.feed([Segment(1, ONE, True, 32000)])
+    time.sleep(0.7)
+    pipeline.close()
+    assert len(calls) == 2 and [c.final for c in got] == [True]
+
+
+def test_nearly_equal_text_means_one_person():
+    assert _same("西班牙人开始了长达三个世纪的殖民时期。", "西班牙人开始长达三个世纪的殖民时期。")
+    assert not _same("我们明天晚上八点开始", "等一下我先接个电话")
+    assert not _same("", "你好")
