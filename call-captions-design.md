@@ -11,10 +11,14 @@ whenever you want it, and to be fast.
 - Opens from a desktop shortcut or a hotkey.
 - Target: final English within about 2 seconds of a sentence ending, with a
   draft while the person is still talking. This will be measured, not assumed.
+- Handles several people: quick back-and-forth, and people talking at the same
+  time. Each voice gets its own caption line, so overlapping sentences are not
+  mashed together. How well this holds up will be tested on overlapping Mandarin
+  speech and reported honestly.
 
 ## Not in this version
 - Translating your replies into Chinese.
-- Labelling who is speaking.
+- Knowing people's names. Voices are told apart, but not identified.
 - Dialects other than Mandarin.
 
 ## What would make it a failure
@@ -33,9 +37,14 @@ whenever you want it, and to be fast.
 ## How it works
 1. Capture sound from one chosen app, or from everything you hear.
 2. Detect when someone is speaking, and where sentences end.
-3. Qwen3-ASR 0.6B turns the Mandarin into Chinese text on the graphics card.
-4. Hy-MT2 1.8B translates it into English on the graphics card.
-5. The floating window shows a lighter draft, then the final caption.
+3. When voices overlap, SepFormer pulls them apart. A voice-matching model
+   (ECAPA) keeps each person on their own caption line.
+4. Qwen3-ASR 0.6B turns the Mandarin into Chinese text on the graphics card.
+5. Hy-MT2 1.8B translates it into English on the graphics card.
+6. The floating window shows a lighter draft, then the final caption.
+
+SepFormer separates two voices at once. Three or more people talking at the same
+moment will still blur together. It was trained mainly on English.
 
 ## Safety
 - After setup, the app is set to offline mode and makes no internet connections.
@@ -44,8 +53,9 @@ whenever you want it, and to be fast.
 - It only listens to sound output. It does not use the microphone.
 - The part that hears the calls is written for this app using Microsoft's
   documented Windows audio feature, not a little-known third-party package.
-- Models come from their makers' own Hugging Face pages, in file formats that
-  hold data rather than runnable code. Checksums are verified.
+- Models come from their makers' own Hugging Face pages. Checksums are verified
+  wherever the publisher provides them. The two voice models use a format that
+  could carry code, so they are loaded in a restricted mode that accepts only data.
 - Software versions are pinned, so nothing updates by itself.
 - No administrator rights, and no changes to Windows security settings.
 
@@ -55,12 +65,15 @@ whenever you want it, and to be fast.
 - A graphics-heavy game running at the same time may slow it down.
 
 ## Downloads (all to D:\CallCaptions)
+Temporary files and caches go to D: as well.
+
 | What | From | Size |
 |---|---|---|
 | Qwen3-ASR 0.6B | huggingface.co/Qwen | 1.88 GB |
 | Hy-MT2 1.8B (Q8) | huggingface.co/tencent | 1.91 GB |
+| SepFormer and ECAPA voice models | huggingface.co/speechbrain | 0.2 GB |
 | PyTorch, PySide6 and supporting Python packages | pytorch.org, pypi.org | about 4 GB (estimate) |
-| llama.cpp for Windows | github.com/ggml-org | under 1 GB (estimate) |
+| llama.cpp for Windows | github.com/ggml-org | 31 MB |
 
 Removing it means deleting that folder and the desktop shortcut.
 
