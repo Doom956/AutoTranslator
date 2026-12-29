@@ -71,3 +71,10 @@ def test_picking_an_app(window):
     assert names == ["Everything I hear", "Discord"]
     window._menu.actions()[1].trigger()
     assert chosen == ["Discord"] and window._picker.text() == "Discord"
+
+
+def test_english_speech_is_shown_once(window):
+    window.add(Caption(1, True, (Line(0, "Sounds good.", "Sounds good."),)))
+    line = window._entries[1]._lines[0]
+    assert line.zh.isHidden() and line.en.text() == "Sounds good."
+    assert window.transcript().count("Sounds good.") == 1

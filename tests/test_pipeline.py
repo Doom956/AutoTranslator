@@ -158,3 +158,16 @@ def test_settled_words_stay_until_the_sentence_is_complete():
     pipeline.close()
     assert asked == ["", "", "He", "He said this", ""]  # the complete sentence is translated afresh
     assert got[-1].lines[0].en == "He said the project won't be done"
+
+
+def test_english_is_shown_as_said_and_mixed_speech_is_translated():
+    class Speech(Transcriber):
+        texts = {1: "Yeah, sounds good.", 4: "这个 deadline 太早了"}
+
+    got = []
+    pipeline = Pipeline(Segmenter(), Voices(), Speech(), Translator(), got.append)
+    pipeline.feed([Segment(1, ONE, False), Segment(1, ONE, True), Segment(2, ONE * 4, True)])
+    time.sleep(0.3)
+    pipeline.close()
+    said = {(c.id, line.zh, line.en) for c in got for line in c.lines}
+    assert said == {(1, "Yeah, sounds good.", "Yeah, sounds good."), (2, "这个 deadline 太早了", "这个 DEADLINE 太早了!")}

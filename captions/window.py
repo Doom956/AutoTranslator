@@ -66,7 +66,7 @@ class VoiceLine(QFrame):
         self.name.setVisible(named)
         self.name.setStyleSheet(f"color: {colour}; font-size: 12px;")
         self.zh.setText(line.zh)
-        self.zh.setVisible(chinese or missing)
+        self.zh.setVisible((chinese or missing) and line.zh != line.en)  # English speech is shown once
         self.zh.setStyleSheet(f"color: {colour}; font-family: {CHINESE}; font-size: {round((17 if newest else 13) * zoom)}px;")
         self.en.setText(line.en or ("Translation failed for this line" if missing else "…"))
         colour = OLD if not newest or missing else PORCELAIN if final else DRAFT
@@ -212,7 +212,8 @@ class CaptionWindow(QWidget):
         for entry in self._entries.values():
             if entry.caption.final:
                 for line in entry.caption.lines:
-                    lines += [f"[{entry.at:%H:%M:%S}] Voice {line.lane + 1}", f"  {line.zh}", f"  {line.en}", ""]
+                    said = dict.fromkeys((line.zh, line.en))  # English speech is written once
+                    lines += [f"[{entry.at:%H:%M:%S}] Voice {line.lane + 1}", *(f"  {text}" for text in said), ""]
         return "\n".join(lines)
 
     def save(self) -> None:

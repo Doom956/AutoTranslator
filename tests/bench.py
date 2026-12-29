@@ -1,9 +1,10 @@
 """Feeds Mandarin to the app at normal speed, without playing a sound, and times the captions.
 
-Run: python tests/bench.py one|two|call
+Run: python tests/bench.py one|two|call|mixed
   one   one person at a time
   two   two people at once
   call  a group call: four voices, quick replies, interruptions, "mm-hm" sounds and noise
+  mixed real conversation that switches between Mandarin and English
 Set CAPTIONS_CODE to a folder to test another copy of the app with the same audio.
 """
 import os
@@ -25,7 +26,7 @@ from silero_vad import get_speech_timestamps, load_silero_vad
 from captions import offline
 from captions.app import load_pipeline
 from captions.capture import RATE
-from speech import clips, part_error
+from speech import clips, conversation, part_error
 
 DETECTOR = load_silero_vad(onnx=False)
 
@@ -87,6 +88,16 @@ def group_call(voices):
     return turns
 
 
+def switching_languages():
+    pick = {k: [c for c in conversation(k) if 3 * RATE < len(c[0]) < 7 * RATE] for k in ("mixed", "en", "zh")}
+    turns, at = [], 0.0
+    for i, language in enumerate(("mixed", "en", "mixed", "zh", "mixed", "en", "mixed", "mixed", "en", "mixed")):
+        audio, text = pick[language][i * len(pick[language]) // 10]
+        turns.append(Turn(0, at, spoken_part(audio), text))
+        at = turns[-1].end + 1.0
+    return turns
+
+
 def overlap_words(before, after):
     """How many words already on screen were changed by the next update."""
     a, b = (re.findall(r"[\w']+", t.lower()) for t in (before, after))
@@ -100,6 +111,8 @@ def main(kind):
     if kind == "call":
         from call_voices import four_voices
         turns = group_call([[(spoken_part(a), zh) for a, zh in person] for person in four_voices()])
+    elif kind == "mixed":
+        turns = switching_languages()
     else:
         turns = {"one": one_at_a_time, "two": two_at_once}[kind]([(spoken_part(a), *rest) for a, *rest in found])
     track = np.zeros(int((max(t.end for t in turns) + 1.4) * RATE), np.float32)

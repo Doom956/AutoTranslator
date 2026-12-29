@@ -20,12 +20,13 @@ if TYPE_CHECKING:  # these load the AI libraries, and the window should not wait
 from .lanes import Voice
 
 log = logging.getLogger(__name__)
+CHINESE = re.compile(r"[\u3400-\u9fff]")
 
 
 @dataclass(frozen=True)
 class Line:
     lane: int
-    zh: str
+    zh: str  # as spoken: Chinese, English or a mix of the two
     en: str = ""
 
 
@@ -173,6 +174,9 @@ class Pipeline:
     def _translate(self, caption: Caption) -> None:
         lines = []
         for line in caption.lines:
+            if not CHINESE.search(line.zh):  # already English, and the translator would reword it
+                lines.append(replace(line, en=line.zh))
+                continue
             try:
                 say = self._draft_english if caption.live else self._english
                 lines.append(replace(line, en=say(line, caption.id)))

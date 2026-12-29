@@ -7,7 +7,7 @@ from captions.asr import Transcriber
 from captions.capture import RATE
 from captions.translate import Translator
 from captions.voices import Voices
-from speech import clips, error_rate, mix
+from speech import DATA, clips, conversation, error_rate, mix
 
 
 @pytest.fixture(scope="module")
@@ -29,6 +29,13 @@ def pair(spoken):
 
 def test_mandarin_is_heard_correctly(transcriber, spoken):
     assert np.mean([error_rate(transcriber.transcribe(a).text, zh) for a, zh, _ in spoken[:6]]) < 0.1
+
+
+@pytest.mark.skipif(not (DATA / "ascend").exists(), reason="needs the ASCEND recordings")
+@pytest.mark.parametrize("language", ["mixed", "en", "zh"])
+def test_real_conversation_is_understood(transcriber, language):
+    said = [c for c in conversation(language) if len(c[0]) > 2 * RATE][:40]
+    assert np.median([error_rate(transcriber.transcribe(a).text, text) for a, text in said]) < 0.15
 
 
 def test_a_draft_never_changes_the_result(transcriber, spoken):

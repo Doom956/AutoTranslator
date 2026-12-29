@@ -1,6 +1,6 @@
 # AutoTranslator (Call Captions)
 
-Live English captions for Mandarin voice calls, running entirely on a Windows PC.
+Live English captions for voice calls in Mandarin, or a mix of Mandarin and English, running entirely on a Windows PC.
 Nothing you hear is sent anywhere or saved, unless you press Save.
 
 ## Using it
@@ -31,7 +31,20 @@ fourth voice is a slowed-down copy of the first. The figures are the average of 
 takes most of a second. "Final" is late in a group call when the next person starts at once,
 because both are finished together.
 
-These are small tests with clear, read-aloud speech. Expect more mistakes with slang,
+### Mixing Mandarin and English
+English sentences are shown exactly as spoken, and mixed sentences are translated. Tested on real
+Mandarin-English conversation (ASCEND), which is much harder than read-aloud speech:
+
+| | Mixed sentences | English only | Mandarin only |
+|---|---|---|---|
+| Characters heard wrong, typical clip | 1% | 5% | 0% |
+| Characters heard wrong, average | 12% | 11% | 9% |
+
+That is 95 short clips. The average is far above the typical clip because a few go badly wrong. In mixed
+sentences 77% of the English words came through; names, jargon and accented words are often missed. In a
+separate run of ten clips at normal speed, captions were final 0.8 s after the speaker stopped.
+
+The first table uses small tests with clear, read-aloud speech. Expect more mistakes with slang,
 strong accents, bad microphones and loud background noise.
 
 ## Limits
@@ -44,11 +57,11 @@ strong accents, bad microphones and loud background noise.
 
 ## How it works
 Windows per-app sound capture → sentence detection (Silero VAD) → overlapping voices
-separated (SepFormer) and matched (ECAPA) → Chinese text (Qwen3-ASR 0.6B) → English
+separated (SepFormer) and matched (ECAPA) → text as spoken (Qwen3-ASR 0.6B) → English
 (Hy-MT2 1.8B in llama.cpp, reachable only from this PC).
 
 - [Design](call-captions-design.md), [Build plan](docs/superpowers/plans/2026-12-28-call-captions.md), [Mockup](mockup.html)
 - The models and Python environment are not in this repo. They live in `D:\CallCaptions`,
   or wherever `CALLCAPTIONS_HOME` points. `requirements.txt` lists exact package versions.
-- Tests: `python -m pytest tests` and `python tests/bench.py one`, `two` or `call`. The model
-  tests and benchmarks need the FLEURS recordings in `testdata`.
+- Tests: `python -m pytest tests` and `python tests/bench.py one`, `two`, `call` or `mixed`.
+  They need the FLEURS recordings in `testdata`, and the ASCEND ones in `testdata/ascend` for mixed speech.

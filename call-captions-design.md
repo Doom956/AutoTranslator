@@ -15,6 +15,7 @@ whenever you want it, and to be fast.
   time. Each voice gets its own caption line, so overlapping sentences are not
   mashed together. How well this holds up will be tested on overlapping Mandarin
   speech and reported honestly.
+- Handles calls that mix Mandarin and English. English is shown as spoken, once.
 
 ## Not in this version
 - Translating your replies into Chinese.
@@ -40,8 +41,11 @@ whenever you want it, and to be fast.
 3. A quick check of the last two seconds spots a second voice. If someone took over,
    the caption is cut there. If both talk at once, SepFormer pulls them apart. A
    voice-matching model (ECAPA) keeps each person on their own caption line.
-4. Qwen3-ASR 0.6B turns the Mandarin into Chinese text on the graphics card.
-5. Hy-MT2 1.8B translates it into English on the graphics card.
+4. Qwen3-ASR 0.6B writes down what was said on the graphics card. It is told to expect
+   Chinese, which still writes English as English. Detecting the language or giving it a
+   hint did not do better on real mixed conversation.
+5. Hy-MT2 1.8B translates it into English on the graphics card. Speech that is already
+   English skips this step, because the translator would reword it.
 6. The floating window shows a lighter draft, then the final caption. English words
    that two drafts agree on stay put until the sentence is complete.
 

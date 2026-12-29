@@ -1,4 +1,8 @@
-"""Loads the Mandarin test recordings (Google FLEURS, CC BY 4.0) and scores transcripts."""
+"""Loads the test recordings and scores transcripts.
+
+Mandarin read aloud: Google FLEURS, CC BY 4.0. Mandarin-English conversation: ASCEND, CC BY-SA 4.0.
+"""
+import json
 import re
 import unicodedata
 
@@ -24,6 +28,18 @@ def clips():
             audio = audio[loud[0]:loud[-1]]
             found.append((audio * 0.1 / np.sqrt(np.mean(audio ** 2)), cells[2], cells[-1]))
     return sorted(found, key=lambda c: len(c[0]))
+
+
+def conversation(language):
+    """[(audio, transcript)] from real conversation. `language` is "mixed", "en" or "zh"."""
+    folder = DATA / "ascend"
+    found = []
+    for name, text, spoken, *_ in json.loads((folder / "rows.json").read_text(encoding="utf-8")):
+        if spoken == language:
+            audio, rate = soundfile.read(folder / name, dtype="float32")
+            assert rate == RATE
+            found.append((audio * 0.1 / max(1e-4, np.sqrt(np.mean(audio ** 2))), text))
+    return found
 
 
 def plain(text):
