@@ -43,3 +43,15 @@ def test_talking_without_a_pause_is_cut_and_nothing_is_lost(spoken):
     assert len(finals) >= 3
     assert all(len(s.audio) <= 12.1 * RATE for s in finals)
     assert sum(len(s.audio) for s in finals) > 0.95 * len(talk)
+
+
+def test_cut_ends_one_segment_and_starts_the_next(spoken):
+    segmenter, found = Segmenter(), []
+    audio = np.concatenate([spoken[30], quiet(1)])
+    for i in range(0, len(audio), 480):
+        found += segmenter.feed(audio[i:i + 480])
+        if i == 480 * 60:
+            segmenter.cut(1, RATE)
+    first, second = [s for s in found if s.final][:2]
+    assert (first.id, second.id) == (1, 2) and abs(len(first.audio) - RATE) < 600
+    assert len(first.audio) + len(second.audio) > 0.95 * len(spoken[30])

@@ -4,21 +4,32 @@ import time
 import numpy as np
 
 from captions.asr import Transcript
-from captions.pipeline import Pipeline, _same
+from captions.pipeline import Caption, Line, Pipeline, _same
 from captions.segment import Segment
-from captions.voices import Voice
+from captions.lanes import Second, Voice
 
 ONE = np.ones(16000, np.float32)
 
 
 class Segmenter:
+    asked = None
+
     def feed(self, item):
         return item
+
+    def cut(self, id, at):
+        self.asked = (id, at)
 
 
 class Voices:
     def split(self, audio, learn=True):
         return [Voice(0, audio), Voice(1, audio * 2)] if audio[0] == 2 else [Voice(0, audio)]
+
+    def second(self, audio):
+        return {2: Second(None), 3: Second(8000)}.get(int(audio[0]))
+
+    def alone(self, audio):
+        return Voice(0, audio)
 
 
 class Transcriber:
@@ -35,7 +46,7 @@ class Transcriber:
 
 
 class Translator:
-    def translate(self, zh):
+    def translate(self, zh, start=""):
         if zh == "等一下":
             raise RuntimeError("translator is down")
         return zh.upper() + "!"
@@ -114,7 +125,36 @@ def test_a_draft_steps_aside_when_the_sentence_ends():
     assert len(calls) == 2 and [c.final for c in got] == [True]
 
 
+def test_a_change_of_speaker_cuts_the_segment():
+    segmenter, got = Segmenter(), []
+    pipeline = Pipeline(segmenter, Voices(), Transcriber(), Translator(), got.append)
+    pipeline.feed([Segment(4, ONE * 3, False, 16000)])
+    time.sleep(0.1)
+    pipeline.close()
+    assert segmenter.asked == (4, 8000) and got == []
+
+
 def test_nearly_equal_text_means_one_person():
     assert _same("西班牙人开始了长达三个世纪的殖民时期。", "西班牙人开始长达三个世纪的殖民时期。")
     assert not _same("我们明天晚上八点开始", "等一下我先接个电话")
     assert not _same("", "你好")
+
+
+def test_settled_words_stay_until_the_sentence_is_complete():
+    answers = {"他说": "He says so", "他说这个": "He said this is", "他说这个项目": "He said this project is",
+               "他说这个项目做不完": "He said the project won't be done"}
+    asked, got = [], []
+
+    class Recorder(Translator):
+        def translate(self, zh, start=""):
+            asked.append(start)
+            return answers[zh]
+
+    pipeline = Pipeline(Segmenter(), Voices(), Transcriber(), Recorder(), got.append)
+    for zh in list(answers)[:3]:
+        pipeline._translate(Caption(1, False, (Line(0, zh),), live=True))
+    pipeline._translate(Caption(1, False, (Line(0, "他说这个项目做不完"),), live=True))
+    pipeline._translate(Caption(1, True, (Line(0, "他说这个项目做不完"),)))
+    pipeline.close()
+    assert asked == ["", "", "He", "He said this", ""]  # the complete sentence is translated afresh
+    assert got[-1].lines[0].en == "He said the project won't be done"

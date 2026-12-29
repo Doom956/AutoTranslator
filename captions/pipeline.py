@@ -17,6 +17,8 @@ if TYPE_CHECKING:  # these load the AI libraries, and the window should not wait
     from .asr import Transcript
     from .segment import Segment
 
+from .lanes import Voice
+
 log = logging.getLogger(__name__)
 
 
@@ -34,12 +36,20 @@ class Caption:
     final: bool
     lines: tuple[Line, ...]
     heard: float = 0.0  # when the sound arrived, to measure delay
+    live: bool = False  # still being said, so the wording may change
 
 
 def _same(a: str, b: str) -> bool:
     """Nearly the same words on both tracks means it was one person."""
     a, b = (re.sub(r"\W", "", t) for t in (a, b))
     return bool(a and b) and (a in b or b in a or SequenceMatcher(None, a, b).ratio() > 0.7)
+
+
+def _settled(before: str, after: str) -> str:
+    """The opening words two drafts in a row agree on. The last word of each may still change."""
+    a, b = before.split()[:-1], after.split()[:-1]
+    same = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return " ".join(b[:same])
 
 
 class _Inbox:
@@ -83,7 +93,9 @@ class Pipeline:
         self._speech, self._text = _Inbox(), _Inbox()
         self._drafts: tuple[int, dict[int, Transcript]] = (0, {})
         self._rest_until = 0.0
+        self._crowded = 0  # the segment in which two people were last heard at once
         self._finished = (0, 0)  # segment and length of the last pause draft, which a final can reuse
+        self._wording: dict[tuple[int, int], tuple[str, str, str]] = {}  # last Chinese, English, settled words
         self._translated: OrderedDict[str, str] = OrderedDict()
         self._threads = [threading.Thread(target=self._loop, args=(source, work), name=name, daemon=True)
                          for source, work, name in ((self._sound, self._listen, "listen"),
@@ -121,7 +133,9 @@ class Pipeline:
         live = not (segment.final or segment.paused)  # someone is still talking
         if live and started < self._rest_until:
             return
-        voices = self._voices.split(segment.audio, learn=segment.final or segment.paused)
+        voices = self._hear(segment, known) if live else self._voices.split(segment.audio)
+        if not voices:
+            return
         single = next(iter(known.values())) if len(known) == 1 else None
         said = []
         for voice in voices:
@@ -134,24 +148,57 @@ class Pipeline:
         self._drafts = (segment.id, dict(said))
         self._finished = (segment.id, segment.spoken) if segment.paused else (0, 0)
         now = time.monotonic()
-        self._rest_until = now + (now - started) / 2  # leaves the graphics card room for the final
+        self._rest_until = now + (now - started) / 4  # leaves the graphics card room for the final
         self._send(segment, self._drafts[1], heard)
+
+    def _hear(self, segment: Segment, known: dict[int, Transcript]) -> list[Voice]:
+        """Voices for a live draft. Pulling them apart is slow, so only once someone overlaps."""
+        if self._crowded != segment.id:
+            second = self._voices.second(segment.audio)
+            if second and second.change:
+                self._segmenter.cut(segment.id, second.change)
+                return []  # both people get their own caption in a moment
+            if not second:
+                if len(known) == 1:  # keep the lane steady while they talk
+                    return [Voice(next(iter(known)), segment.audio)]
+                return [self._voices.alone(segment.audio)]
+            self._crowded = segment.id
+        return self._voices.split(segment.audio, learn=False)
 
     def _send(self, segment: Segment, said: dict[int, Transcript], heard: float) -> None:
         lines = tuple(Line(lane, t.text) for lane, t in said.items() if re.search(r"\w", t.text))
         if lines or segment.final:
-            self._text.put((Caption(segment.id, segment.final, lines, heard),))
+            self._text.put((Caption(segment.id, segment.final, lines, heard, not (segment.final or segment.paused)),))
 
     def _translate(self, caption: Caption) -> None:
         lines = []
         for line in caption.lines:
             try:
-                if line.zh not in self._translated:
-                    self._translated[line.zh] = self._translator.translate(line.zh)
-                    if len(self._translated) > 50:
-                        self._translated.popitem(last=False)
-                lines.append(replace(line, en=self._translated[line.zh]))
+                say = self._draft_english if caption.live else self._english
+                lines.append(replace(line, en=say(line, caption.id)))
             except Exception:
                 log.exception("Could not translate, showing the Chinese only")
                 lines.append(line)
         self._on_caption(replace(caption, lines=tuple(lines)))
+
+    def _english(self, line: Line, id: int) -> str:
+        """The best translation, made from the whole sentence with no words fixed in advance."""
+        if line.zh not in self._translated:
+            self._translated[line.zh] = self._translator.translate(line.zh)
+            if len(self._translated) > 50:
+                self._translated.popitem(last=False)
+        return self._translated[line.zh]
+
+    def _draft_english(self, line: Line, id: int) -> str:
+        """While someone talks, words that have settled stay put, so the text can be read as it grows."""
+        self._wording = {key: value for key, value in self._wording.items() if key[0] == id}
+        zh, en, settled = self._wording.get((id, line.lane), ("", "", ""))
+        if line.zh == zh:
+            return en
+        if not line.zh.startswith(re.sub(r"\W+$", "", zh)[:-2]):
+            en = settled = ""  # it was misheard at first, so nothing said so far can be trusted
+        new = self._translator.translate(line.zh, settled)
+        if en:
+            settled = max(settled, _settled(en, new), key=len)
+        self._wording[id, line.lane] = (line.zh, new, settled)
+        return new

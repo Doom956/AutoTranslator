@@ -85,24 +85,28 @@ class Translator:
         finally:
             connection.close()
 
-    def _ask(self, zh: str) -> str:
+    def _ask(self, zh: str, start: str = "") -> str:
+        messages = [{"role": "user", "content": PROMPT + zh}]
+        if start:  # the model carries on from these words
+            messages.append({"role": "assistant", "content": start})
         answer = self._request("POST", "/v1/chat/completions", {
-            "messages": [{"role": "user", "content": PROMPT + zh}],
+            "messages": messages,
             "temperature": 0, "max_tokens": 40 + len(zh) * 2}, 15)
-        return answer["choices"][0]["message"]["content"].strip()
+        text = answer["choices"][0]["message"]["content"]
+        return (text if text.startswith(start) else start + text).strip()  # the server may repeat `start`
 
-    def translate(self, zh: str) -> str:
-        """English for `zh`. Restarts the server once if it has died."""
+    def translate(self, zh: str, start: str = "") -> str:
+        """English for `zh`, beginning with the words in `start`. Restarts the server once if it has died."""
         if not zh:
             return ""
         with self._lock:
             try:
-                return self._ask(zh)
+                return self._ask(zh, start)
             except (OSError, http.client.HTTPException):
                 log.warning("Translator stopped answering, restarting it")
                 self.close()
                 self._start()
-                return self._ask(zh)
+                return self._ask(zh, start)
 
     def close(self) -> None:
         if self._process and self._process.poll() is None:

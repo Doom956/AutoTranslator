@@ -46,3 +46,16 @@ def mix(a, b, offset=0):
     out[:len(a)] += a
     out[offset:offset + len(b)] += b
     return out
+
+
+def part_error(heard, truth):
+    """Like error_rate, but `truth` may sit anywhere inside `heard`."""
+    a, b = plain(heard), plain(truth)
+    row = list(range(len(b) + 1))
+    best = row[-1]
+    for x in a:
+        last, row[0] = row[0], 0
+        for j, y in enumerate(b, 1):
+            last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
+        best = min(best, row[-1])
+    return best / max(1, len(b))

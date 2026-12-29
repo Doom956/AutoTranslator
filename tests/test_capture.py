@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from captions.capture import RATE, Capture, list_apps
+from mixer import is_muted
 
 TONE = """
 import io, wave, winsound, numpy as np
@@ -48,6 +49,8 @@ def listen(pid, seconds=1.2):
 
 
 def test_hears_only_the_chosen_app(player):
+    if is_muted(player.pid):
+        pytest.skip("Python is muted in the Windows volume mixer, so there is nothing to hear")
     apps = list_apps()
     chosen = listen(player.pid)
     other = listen(os.getpid(), 0.6)

@@ -1,6 +1,7 @@
 """Uses the real models, so it needs the graphics card and the test recordings."""
 import numpy as np
 import pytest
+import torch
 
 from captions.asr import Transcriber
 from captions.capture import RATE
@@ -58,7 +59,33 @@ def test_translator_works_and_recovers():
     try:
         first = translator.translate("我们明天晚上八点开始,你能来吗?")
         assert "tomorrow" in first.lower() and "8" in first
+        assert translator.translate("我们明天晚上八点开始,你能来吗?", "Tomorrow night at").startswith("Tomorrow night at ")
         translator._process.kill()
         assert "tomorrow" in translator.translate("我们明天晚上八点开始,你能来吗?").lower()
     finally:
         translator.close()
+
+
+def test_taking_turns_is_not_talking_at_once(pair):
+    from captions.voices import turn_change
+    voices, (a, b) = Voices(), (p[0] for p in pair)
+    turns = np.concatenate([a[RATE:2 * RATE], b[RATE:2 * RATE]])
+    assert abs(turn_change(voices.separate(turns)) - RATE) <= 0.25 * RATE
+    assert turn_change(voices.separate(mix(a[RATE:3 * RATE], b[RATE:3 * RATE]))) is None
+
+
+def test_the_fast_writer_matches_the_standard_library(transcriber, spoken):
+    model, processor, same = transcriber._model, transcriber._processor, 0
+    for audio, _, _ in spoken[:12]:
+        inputs = processor.apply_transcription_request(audio=[audio], language=["Chinese"]).to("cuda", torch.float16)
+        out = model.generate(**inputs, do_sample=False, max_new_tokens=150)[0, inputs["input_ids"].shape[1]:]
+        text = processor.tokenizer.decode(out, skip_special_tokens=True).strip()
+        same += text == transcriber.transcribe(audio).text
+    assert same >= 11  # rounding on the graphics card can flip a near tie
+
+
+def test_a_short_reply_goes_to_the_right_person(pair):
+    voices, (a, b) = Voices(), (p[0] for p in pair)
+    voices.split(a), voices.split(b)
+    assert [v.lane for v in voices.split(b[2 * RATE:int(2.7 * RATE)])] == [1]
+    assert len(voices._known) == 2

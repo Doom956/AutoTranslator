@@ -22,7 +22,7 @@ class Segment:
 
 
 class Segmenter:
-    def __init__(self, quiet: float = 0.5, longest: float = 12.0, draft_every: float = 0.8,
+    def __init__(self, quiet: float = 0.3, longest: float = 12.0, draft_every: float = 0.35,
                  shortest: float = 0.25, lead: float = 0.3):
         self._vad = load_silero_vad(onnx=False)
         self._quiet, self._longest = int(quiet * RATE), int(longest * RATE)
@@ -30,11 +30,16 @@ class Segmenter:
         self._rest = np.zeros(0, np.float32)
         self._recent = np.zeros(0, np.float32)  # sound just before speech, so first syllables are kept
         self._id = 0
+        self._asked: tuple[int, int] | None = None
         self._clear()
 
     def _clear(self) -> None:
         self._frames, self._scores = [], []
         self._length = self._spoken = self._silent = self._drafted = 0
+
+    def cut(self, id: int, at: int) -> None:
+        """Ends segment `id` at sample `at`, because someone else took over. Safe from any thread."""
+        self._asked = (id, at)
 
     def feed(self, audio: np.ndarray) -> list[Segment]:
         self._rest = np.concatenate([self._rest, audio])
@@ -53,6 +58,7 @@ class Segmenter:
                 return []
             self._id += 1
             self._add(self._recent, 0.0)
+            self._drafted = self._length  # the first draft waits for speech, not for the lead-in
             self._recent = np.zeros(0, np.float32)
         self._add(frame, score)
         self._spoken += FRAME * (score >= STOP)
@@ -62,8 +68,13 @@ class Segmenter:
             self._clear()
             self._vad.reset_states()
             return done
-        if self._length >= self._longest:
-            return [self._split()]
+        asked, self._asked = self._asked, None
+        if asked and asked[0] == self._id and 0 < asked[1] < self._length:
+            ends = np.cumsum([len(f) for f in self._frames])
+            return [self._split(int(np.searchsorted(ends, asked[1])) + 1)]
+        if self._length >= self._longest:  # no pause at all, so cut at the quietest moment of the last third
+            first = len(self._scores) * 2 // 3
+            return [self._split(first + int(np.argmin(self._scores[first:])) + 1)]
         if self._spoken < self._shortest:
             return []
         paused = 0 <= self._silent - int(PAUSE * RATE) < FRAME
@@ -81,10 +92,8 @@ class Segmenter:
     def _audio(self) -> np.ndarray:
         return np.concatenate(self._frames)
 
-    def _split(self) -> Segment:
-        """Someone is talking without a pause: cut at the quietest moment of the last third."""
-        first = len(self._scores) * 2 // 3
-        cut = first + int(np.argmin(self._scores[first:])) + 1
+    def _split(self, cut: int) -> Segment:
+        """Ends the segment after `cut` frames. The rest starts a new one."""
         done = Segment(self._id, np.concatenate(self._frames[:cut]), True, sum(map(len, self._frames[:cut])))
         frames, scores = self._frames[cut:], self._scores[cut:]
         self._clear()

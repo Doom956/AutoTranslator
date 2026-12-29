@@ -37,11 +37,13 @@ whenever you want it, and to be fast.
 ## How it works
 1. Capture sound from one chosen app, or from everything you hear.
 2. Detect when someone is speaking, and where sentences end.
-3. When voices overlap, SepFormer pulls them apart. A voice-matching model
-   (ECAPA) keeps each person on their own caption line.
+3. A quick check of the last two seconds spots a second voice. If someone took over,
+   the caption is cut there. If both talk at once, SepFormer pulls them apart. A
+   voice-matching model (ECAPA) keeps each person on their own caption line.
 4. Qwen3-ASR 0.6B turns the Mandarin into Chinese text on the graphics card.
 5. Hy-MT2 1.8B translates it into English on the graphics card.
-6. The floating window shows a lighter draft, then the final caption.
+6. The floating window shows a lighter draft, then the final caption. English words
+   that two drafts agree on stay put until the sentence is complete.
 
 SepFormer separates two voices at once. Three or more people talking at the same
 moment will still blur together. It was trained mainly on English.

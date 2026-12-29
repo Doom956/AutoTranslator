@@ -1,6 +1,4 @@
 """Pulls overlapping voices apart and keeps each person on their own lane."""
-from dataclasses import dataclass
-
 import numpy as np
 import torch
 from speechbrain.lobes.features import Fbank
@@ -8,16 +6,35 @@ from speechbrain.lobes.models.dual_path import Decoder, Dual_Path_Model, Encoder
 from speechbrain.lobes.models.ECAPA_TDNN import ECAPA_TDNN
 
 from .capture import RATE
+from .lanes import Second, Voice
 from .paths import SEPARATOR, VOICE_MATCHER
 
-SAME_VOICE = 0.4  # different people scored 0.39 at most, one person's own clips 0.7 typically
+# How alike a fingerprint must be to count as the same person, by seconds of speech. Shorter speech gives
+# a vaguer fingerprint: one person's own clips score 0.62 at 1.5 s but 0.32 at 0.5 s (lowest tenth), and
+# other people 0.36 and 0.29 (highest tenth).
+SAME_VOICE = ((1.5, 0.5), (1.0, 0.4), (0.0, 0.3))
 LANES = 5
 
 
-@dataclass(frozen=True)
-class Voice:
-    lane: int
-    audio: np.ndarray
+def turn_change(tracks: np.ndarray, step: int = RATE // 10) -> int | None:
+    """Where one person stops and the other starts, or None if they talk at the same time."""
+    count = tracks.shape[1] // step
+    power = (tracks[:, :count * step].reshape(2, count, step) ** 2).mean(2) + 1e-12
+    level = 10 * np.log10(power / power.max())
+    heard = level.max(0) > -20
+    together = heard & (np.abs(level[0] - level[1]) < 8)
+    if together.sum() > 2:
+        return None
+    owner = np.where(heard & ~together, np.where(level[0] > level[1], 1, -1), 0)
+    best, cut = -1, None
+    for i in range(3, count - 2):
+        before, after = owner[:i], owner[i:]
+        right = max((before == 1).sum() + (after == -1).sum(), (before == -1).sum() + (after == 1).sum())
+        if right > best and min(np.abs(before).sum(), np.abs(after).sum()) >= 3:
+            best, cut = right, i
+    if cut is None or np.abs(owner).sum() - best > 1:
+        return None
+    return cut * step
 
 
 def _load(module, path, device):
@@ -67,6 +84,30 @@ class Voices:
         vector = self._matcher(mel - mel.mean(1, keepdim=True)).reshape(-1)
         return torch.nn.functional.normalize(vector, dim=0).cpu().numpy()
 
+    def _two(self, tracks: np.ndarray) -> list[np.ndarray] | None:
+        """Both fingerprints if the tracks hold two people, else None."""
+        loudness = (tracks ** 2).mean(1)
+        if 10 * np.log10((loudness.min() + 1e-12) / (loudness.max() + 1e-12)) <= -15:
+            return None
+        prints = [self.fingerprint(t) for t in tracks]
+        return prints if prints[0] @ prints[1] < 0.6 else None
+
+    def second(self, audio: np.ndarray) -> Second | None:
+        """Quick check of the last two seconds for a second voice. It may cry wolf, but on the test
+        recordings it caught every overlap, down to a one-second interruption."""
+        recent = audio[-2 * RATE:]
+        if len(recent) < RATE:
+            return None
+        tracks = self.separate(recent)
+        if not self._two(tracks):
+            return None
+        change = turn_change(tracks)
+        return Second(None if change is None else len(audio) - len(recent) + change)
+
+    def alone(self, audio: np.ndarray) -> Voice:
+        """For live drafts of one person: names the lane without learning from it."""
+        return Voice(self._lane(self.fingerprint(audio), len(audio), learn=False), audio)
+
     def split(self, audio: np.ndarray, learn: bool = True) -> list[Voice]:
         """One voice, or two if people overlap. Drafts pass `learn=False` so half a word never
         becomes a new person.
@@ -81,26 +122,23 @@ class Voices:
             except torch.cuda.OutOfMemoryError:
                 torch.cuda.empty_cache()  # a game may be using the card, so caption without separating
                 tracks = None
-            if tracks is not None:
-                loudness = (tracks ** 2).mean(1)
-                if 10 * np.log10((loudness.min() + 1e-12) / (loudness.max() + 1e-12)) > -15:
-                    prints = [self.fingerprint(t) for t in tracks]
-                    if prints[0] @ prints[1] < 0.6:
-                        first = self._lane(prints[0], learn)
-                        second = self._lane(prints[1], learn, taken=first)
-                        return sorted([Voice(first, tracks[0]), Voice(second, tracks[1])], key=lambda v: v.lane)
-        return [Voice(self._lane(self.fingerprint(audio), learn and len(audio) >= RATE), audio)]
+            if tracks is not None and (prints := self._two(tracks)):
+                first = self._lane(prints[0], len(audio), learn)
+                second = self._lane(prints[1], len(audio), learn, taken=first)
+                return sorted([Voice(first, tracks[0]), Voice(second, tracks[1])], key=lambda v: v.lane)
+        return [Voice(self._lane(self.fingerprint(audio), len(audio), learn), audio)]
 
-    def _lane(self, fingerprint: np.ndarray, learn: bool, taken: int | None = None) -> int:
+    def _lane(self, fingerprint: np.ndarray, samples: int, learn: bool, taken: int | None = None) -> int:
+        limit = next(like for seconds, like in SAME_VOICE if samples >= seconds * RATE)
         likeness = {i: float(known @ fingerprint) / np.linalg.norm(known)
                     for i, known in enumerate(self._known) if i != taken}
         best = max(likeness, key=likeness.get, default=None)
         full = len(self._known) >= LANES and best is not None
-        if best is not None and (full or likeness[best] >= SAME_VOICE):
-            if learn and likeness[best] >= SAME_VOICE:
+        if best is not None and (full or likeness[best] >= limit):
+            if learn and likeness[best] >= SAME_VOICE[0][1]:
                 self._known[best] = 0.8 * self._known[best] + 0.2 * fingerprint
             return best
-        if learn:
+        if learn and samples >= RATE:  # a grunt is not enough to meet someone new
             self._known.append(fingerprint)
             return len(self._known) - 1
         return len(self._known) + (taken == len(self._known))
